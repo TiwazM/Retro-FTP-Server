@@ -1,0 +1,98 @@
+# Tests and packages the app on all three systems for every push. A version
+# tag (git tag v1.0.0 && git push origin v1.0.0) also makes a GitHub Release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --release
+      - run: ./build-macos.sh aarch64-apple-darwin x86_64-apple-darwin
+      - run: ditto -c -k --keepParent "dist/Retro FTP Server.app" Retro-FTP-Server-macos.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: macos
+          path: Retro-FTP-Server-macos.zip
+
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "Retro-FTP-Server-windows-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/release/retro-ftp-server.exe "$name/Retro FTP Server.exe"
+          Copy-Item README.md, LICENSE $name
+          python packaging/licenses.py x86_64-pc-windows-msvc "$name/THIRD-PARTY-LICENSES.txt"
+          if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive $name "$name.zip"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows
+          path: Retro-FTP-Server-windows-x64.zip
+
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - name: Package
+        run: |
+          set -eu
+          name=Retro-FTP-Server-linux-x64
+          mkdir $name
+          cp target/release/retro-ftp-server README.md LICENSE packaging/icon.png $name/
+          python3 packaging/licenses.py x86_64-unknown-linux-gnu $name/THIRD-PARTY-LICENSES.txt
+          tar -czf $name.tar.gz $name
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux
+          path: Retro-FTP-Server-linux-x64.tar.gz
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*
+          body: |
+            - **macOS** (Apple silicon and Intel): not notarized, so allow it once under System Settings › Privacy & Security.
+            - **Windows** x64: SmartScreen may ask once (More info › Run anyway), and the firewall asks when you first share.
+            - **Linux** x64: unpack and run `retro-ftp-server`. Use a port from 1024 up, such as 2121.

@@ -1,0 +1,32 @@
+[package]
+name = "retro-ftp-server"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+rfd = "0.15"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
+async-trait = "0.1"
+if-addrs = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.3"
+libunftp = { version = "0.25.1", default-features = false, features = ["ring"] }
+unftp-sbe-fs = "0.4.1"
+unftp-core = "0.1.1"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 2
+strip = true
+
+[dev-dependencies]
+tempfile = "3"
+
+# libunftp 0.25.1 with one fix, in src/server/controlchan/commands/cwd.rs.
+[patch.crates-io]
+libunftp = { path = "vendor/libunftp" }
